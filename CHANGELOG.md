@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- **客户端可以设置名称**：在「连接」或「DNS → 日志」里点客户端 IP 就能起名，两边以及概览、DNS 排行同步显示；日志和连接都能按名称搜索，多个 IP 用同一个名称时在连接页合并为一台。全部名称在「设置 → 面板」管理，随配置导出和导入。带有客户端名称的备份不能导入到旧版本。
 - **sing-box 升级到 v1.14.11，sing-box (reF1nd) 升级到 v1.14.11-reF1nd**：包含上游的多项修复，如 DNS 长连接、多路复用、TUN 连接回收和 WebSocket 请求头。
 - **mihomo 升级到 v1.19.36，支持 Naive 节点**：sing-box JSON 和 Clash YAML 里的 naive 节点在各内核下通用，切换内核时自动转换。
 - **修复 mihomo 不能使用 Tailscale 节点**（[#16](https://github.com/jasonxtt/atom/issues/16)）：内置的 mihomo 之前没有编入 Tailscale，用 Clash YAML 添加时会报错；用法见节点文档。mihomo 程序连同这次升级增大约 17 MB。
