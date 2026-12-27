@@ -193,6 +193,12 @@ textarea.inp{font-family:var(--mono);font-size:12.5px;line-height:1.6;min-height
 .timeline .t{font-size:15px}
 .timeline li.pending .t{color:var(--faint)}
 .timeline li.fail .t{color:var(--bad)}
+.timeline li.busy{align-items:flex-start}
+.timeline li.busy .t{line-height:30px}
+.now{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.now .d{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere;margin-top:-4px}
+.now .r{font-variant-numeric:tabular-nums}
+.now .bar{height:4px;margin-bottom:4px}
 .timeline .badge{position:relative;z-index:1}
 .bar{height:6px;border-radius:var(--r-pill);background:var(--fill2);overflow:hidden}
 .bar i{display:block;height:100%;background:var(--accent);border-radius:inherit;transition:width .4s}
@@ -300,7 +306,7 @@ function steps() {
   return S.state.has_data ? all.filter(x => x.id !== 'dns' && x.id !== 'kernel' && x.id !== 'sb') : all;
 }
 function stepId() { return steps()[S.step].id; }
-const S = { routesEdited: false, state: null, step: 0, cfg: null, errors: {}, freed: [], freeing: null, freeErr: '', job: null, jobNext: 0, log: [], phase: 'wizard', redirectTimer: null, paused: false, logOpen: false };
+const S = { routesEdited: false, state: null, step: 0, cfg: null, errors: {}, freed: [], freeing: null, freeErr: '', job: null, jobNext: 0, pct: 0, log: [], phase: 'wizard', redirectTimer: null, paused: false, logOpen: false };
 
 function initCfg(st) {
   const ifs = st.ifaces, def = ifs.find(i => i.default) || ifs[0];
@@ -500,21 +506,50 @@ function viewConfirm() {
   return h + '</div>';
 }
 
-function jobBar(j) {
-  const list = j ? j.steps : [];
-  const n = list.filter(s => s.status === 'ok').length, run = list.some(s => s.status === 'running') ? .5 : 0;
-  const pct = list.length ? Math.round((n + run) / list.length * 100) : 4;
+// began: how much of a running step without an amount counts as done
+function jobPct(j, began = .5) {
+  const list = j ? j.steps : [], run = list.find(s => s.status === 'running');
+  const n = list.filter(s => s.status === 'ok').length + (run ? (run.total ? (run.current || 0) / run.total * .9 : began) : 0);
+  return Math.max(4, list.length ? Math.round(n / list.length * 100) : 4);
+}
+
+function jobBar(j, pct = jobPct(j)) {
   const cls = j && j.done ? (j.ok ? ' ok' : ' fail') : '';
-  return `<div class="bar${cls}"><i style="width:${Math.max(4, pct)}%"></i></div>`;
+  return `<div class="bar${cls}"><i id="jobpct" style="width:${pct}%"></i></div>`;
+}
+
+// The right side of the running step's line: what of the download is there, or how long the action takes already.
+function stepAmount(s) {
+  const mb = n => (n / 1048576).toFixed(1);
+  if (s.total) return `${mb(s.current || 0)} / ${mb(s.total)} MB` + (s.rate ? ' · ' + (s.rate < 1048576 ? `${Math.round(s.rate / 1024)} KB/s` : `${mb(s.rate)} MB/s`) : '');
+  return s.elapsed >= 3 ? `${s.elapsed} 秒` : '';
+}
+const stepPct = s => Math.round((s.current || 0) / s.total * 100);
+
+function stepNow(s) {
+  return `<div class="now"><span class="t">${esc(s.name)}</span><div class="d"><span>${esc(s.detail)}</span><span class="r" id="stepamount">${stepAmount(s)}</span></div>` +
+    (s.total ? `<div class="bar"><i id="steppct" style="width:${stepPct(s)}%"></i></div>` : '') + '</div>';
+}
+
+// What of the progress page needs drawing again; the amounts of the running step are updated in place.
+const progressKey = j => JSON.stringify([j.done, j.error, j.warnings, j.next, j.steps.map(s => [s.status, s.detail, !!s.total])]);
+
+function updateAmounts(j) {
+  const s = j.steps.find(x => x.status === 'running'), el = document.getElementById('stepamount'), bar = document.getElementById('steppct');
+  S.pct = Math.max(S.pct, jobPct(j, .05));
+  document.getElementById('jobpct').style.width = S.pct + '%';
+  if (s && el) el.textContent = stepAmount(s);
+  if (s && bar) bar.style.width = stepPct(s) + '%';
 }
 
 function viewProgress() {
   const j = S.job, failed = j && j.done && !j.ok;
-  let h = `<div class="head"><div class="k">${failed ? '安装失败' : '正在安装'}</div><h1>${failed ? '没有装完' : '安装中'}</h1></div>` + jobBar(j);
+  S.pct = Math.max(S.pct, jobPct(j, .05)); // another download source starts over; the bar does not go back
+  let h = `<div class="head"><div class="k">${failed ? '安装失败' : '正在安装'}</div><h1>${failed ? '没有装完' : '安装中'}</h1></div>` + jobBar(j, S.pct);
   h += '<ol class="timeline">';
   (j ? j.steps : []).forEach(s => {
     const b = s.status === 'ok' ? badge('ok', I.ok) : s.status === 'fail' ? badge('bad', I.bad) : s.status === 'running' ? badge('run', spin) : badge('wait', I.dot);
-    h += `<li class="${esc(s.status)}">${b}<span class="t">${esc(s.name)}</span></li>`;
+    h += s.detail ? `<li class="running busy">${b}${stepNow(s)}</li>` : `<li class="${esc(s.status)}">${b}<span class="t">${esc(s.name)}</span></li>`;
   });
   h += '</ol>';
   if (j && j.error) h += `<div class="alert bad">${I.warn}<div class="grow">${esc(j.error)}</div></div>`;
@@ -682,7 +717,7 @@ async function install() {
 }
 
 function startProgress() {
-  S.phase = 'progress'; S.job = null; S.log = []; S.jobNext = 0; S.logOpen = false;
+  S.phase = 'progress'; S.job = null; S.log = []; S.jobNext = 0; S.logOpen = false; S.pct = 0;
   render();
   pollJob();
 }
@@ -691,12 +726,13 @@ async function pollJob() {
   try {
     const j = await api('GET', '/api/job?since=' + S.jobNext);
     if (!j.idle) {
+      const same = S.job && progressKey(S.job) === progressKey(j);
       S.job = Object.assign(S.job || {}, j);
       S.job.steps = j.steps;
       S.log = S.log.concat(j.log || []);
       S.jobNext = j.next;
       if (j.done && j.ok) { S.phase = 'done'; render(); watchPanel(); return; }
-      render();
+      if (same) updateAmounts(j); else render();
       if (j.done) return;
     }
   } catch (e) { /* the server may be busy; try again */ }

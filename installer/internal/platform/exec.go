@@ -20,6 +20,26 @@ type Logger interface {
 	Logf(format string, args ...any)
 }
 
+// StepReporter is a Logger that also shows what the running step is doing (the installation job).
+type StepReporter interface {
+	Detail(format string, args ...any)
+	Progress(done, total int64)
+}
+
+// Detail reports what the running step does now, when log shows it.
+func Detail(log Logger, format string, args ...any) {
+	if r, ok := log.(StepReporter); ok {
+		r.Detail(format, args...)
+	}
+}
+
+// Progress reports how many of total bytes the current action has done, when log shows it.
+func Progress(log Logger, done, total int64) {
+	if r, ok := log.(StepReporter); ok {
+		r.Progress(done, total)
+	}
+}
+
 type StderrLogger struct{}
 
 func (StderrLogger) Logf(format string, args ...any) { fmt.Fprintf(os.Stderr, format+"\n", args...) }

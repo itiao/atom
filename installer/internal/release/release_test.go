@@ -387,6 +387,18 @@ func TestUpdateSourcesFollowATOM_MIRRORS(t *testing.T) {
 	}
 }
 
+// progressLogger records the actions and the last progress of a download.
+type progressLogger struct {
+	testutil.RecLogger
+	details     []string
+	done, total int64
+}
+
+func (l *progressLogger) Detail(format string, args ...any) {
+	l.details = append(l.details, fmt.Sprintf(format, args...))
+}
+func (l *progressLogger) Progress(done, total int64) { l.done, l.total = done, total }
+
 func TestFetchKernelThroughAMirror(t *testing.T) {
 	dir := t.TempDir()
 	version := "1.2.3"
@@ -429,8 +441,12 @@ func TestFetchKernelThroughAMirror(t *testing.T) {
 	defer mirror.Close()
 	sources := []DownloadSource{{Name: "mirror", Prefix: mirror.URL + "/"}}
 	target := filepath.Join(t.TempDir(), "bin", "mihomo")
-	if err := FetchKernel(version, "mihomo", "arm64", target, sources, &testutil.RecLogger{}, func(string) {}); err != nil {
+	log := &progressLogger{}
+	if err := FetchKernel(version, "mihomo", "arm64", target, sources, log, func(string) {}); err != nil {
 		t.Fatal(err)
+	}
+	if size := int64(program.Len()); log.done != size || log.total != size || len(log.details) != 1 {
+		t.Fatalf("progress %d of %d, want %d; actions %v", log.done, log.total, size, log.details)
 	}
 	if data, _ := os.ReadFile(target); string(data) != "mihomo for arm64" {
 		t.Fatalf("installed %q", data)

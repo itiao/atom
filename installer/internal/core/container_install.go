@@ -39,6 +39,7 @@ func (ins *Installer) StepNetworkContainer(cfg Config, j *Job) error {
 	if cfg.ReplyVia && len(st.LAN) > 0 {
 		ins.RedirectsBefore = ReadRedirects(st.LAN[0])
 	}
+	j.Detail("加载网络规则")
 	if err := LoadContainerNetwork(ins.Paths); err != nil {
 		return err
 	}

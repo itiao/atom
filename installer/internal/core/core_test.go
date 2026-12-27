@@ -422,6 +422,32 @@ func TestJobView(t *testing.T) {
 	}
 }
 
+func TestJobStepProgress(t *testing.T) {
+	j := NewJob([]string{"a", "b"})
+	j.Detail("too early")
+	j.Progress(1, 2)
+	if s := j.View(0).Steps[0]; s.Detail != "" || s.Total != 0 {
+		t.Errorf("shown before the step runs: %+v", s)
+	}
+	j.SetStep(0, "running")
+	j.Detail("download from %s", "one")
+	j.Progress(0, 100)
+	j.steps[0].rateAt = time.Now().Add(-10 * time.Second)
+	j.Progress(40, 100)
+	if s := j.View(0).Steps[0]; s.Status != "running" || s.Detail != "download from one" || s.Current != 40 || s.Total != 100 || s.Rate != 3 && s.Rate != 4 {
+		t.Errorf("%+v", s)
+	}
+	j.Detail("download from two")
+	j.steps[0].since = time.Now().Add(-5 * time.Second)
+	if s := j.View(0).Steps[0]; s.Detail != "download from two" || s.Current != 0 || s.Total != 0 || s.Rate != 0 || s.Elapsed != 5 {
+		t.Errorf("another action starts over: %+v", s)
+	}
+	j.SetStep(0, "ok")
+	if s := j.View(0).Steps[0]; s != (stepState{Name: "a", Status: "ok"}) {
+		t.Errorf("left after the step: %+v", s)
+	}
+}
+
 func TestPruneBackups(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"0.1.9-20261115-100000", "0.1.10-20261115-120000", "reconfigure-20261115-110000", "reconfigure-20261115-130000.000000001", "mine"} {

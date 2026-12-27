@@ -175,9 +175,26 @@ func FetchUpdateRelease(address, expected string, sources []DownloadSource, log 
 func FetchUpdatePackage(address, target string, asset ReleaseAsset, sources []DownloadSource, log platform.Logger, current func(string)) error {
 	return TrySources(sources, log, current, func(source DownloadSource) error {
 		return source.Fetch(address, 15*time.Minute, func(reader io.Reader) error {
-			return StoreUpdatePackage(target, asset, reader)
+			platform.Progress(log, 0, asset.Size)
+			return StoreUpdatePackage(target, asset, &progressReader{Reader: reader, log: log, total: asset.Size})
 		})
 	})
+}
+
+// progressReader reports what was read of a download of a known size.
+type progressReader struct {
+	io.Reader
+	log         platform.Logger
+	done, total int64
+}
+
+func (r *progressReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.done += int64(n)
+		platform.Progress(r.log, min(r.done, r.total), r.total)
+	}
+	return n, err
 }
 
 func StoreUpdatePackage(target string, asset ReleaseAsset, reader io.Reader) error {
@@ -224,6 +241,7 @@ func FetchKernel(version, kernel, plat, target string, sources []DownloadSource,
 	if err := FetchUpdatePackage(route+asset.Name, archive, asset, sources, log, current); err != nil {
 		return err
 	}
+	platform.Detail(log, "解压 %s 内核", kernel)
 	return InstallKernelArchive(archive, target)
 }
 

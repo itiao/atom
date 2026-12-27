@@ -57,7 +57,20 @@ type jobHints struct {
 type stepState struct {
 	Name   string `json:"name"`
 	Status string `json:"status"` // pending | running | ok | fail
+	// Of the running step: the current action, the seconds since it began and, for a download, its bytes.
+	Detail  string `json:"detail,omitempty"`
+	Elapsed int    `json:"elapsed,omitempty"`
+	Current int64  `json:"current,omitempty"`
+	Total   int64  `json:"total,omitempty"`
+	Rate    int64  `json:"rate,omitempty"` // bytes per second
+
+	since    time.Time // when the action began
+	rateAt   time.Time // where the measurement of the rate began
+	rateFrom int64
 }
+
+// rateWindow is how long the download rate is measured over.
+const rateWindow = 2 * time.Second
 
 type JobView struct {
 	Steps     []stepState `json:"steps"`
@@ -74,7 +87,7 @@ type JobView struct {
 func NewJob(names []string) *Job {
 	j := &Job{}
 	for _, n := range names {
-		j.steps = append(j.steps, stepState{n, "pending"})
+		j.steps = append(j.steps, stepState{Name: n, Status: "pending"})
 	}
 	return j
 }
@@ -96,8 +109,44 @@ func (j *Job) Warn(format string, args ...any) {
 
 func (j *Job) SetStep(i int, status string) {
 	j.mu.Lock()
-	j.steps[i].Status = status
+	j.steps[i] = stepState{Name: j.steps[i].Name, Status: status}
 	j.mu.Unlock()
+}
+
+// running is the step that runs now, nil between the steps. The caller holds the lock.
+func (j *Job) running() *stepState {
+	for i := range j.steps {
+		if j.steps[i].Status == "running" {
+			return &j.steps[i]
+		}
+	}
+	return nil
+}
+
+// Detail shows what the running step does now, in place of the action before it.
+func (j *Job) Detail(format string, args ...any) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if s := j.running(); s != nil {
+		*s = stepState{Name: s.Name, Status: s.Status, Detail: fmt.Sprintf(format, args...), since: time.Now()}
+	}
+}
+
+// Progress shows how much of the current action is done; done = 0 starts it (over).
+func (j *Job) Progress(done, total int64) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	s := j.running()
+	if s == nil {
+		return
+	}
+	now := time.Now()
+	if done == 0 {
+		s.Rate, s.rateFrom, s.rateAt = 0, 0, now
+	} else if d := now.Sub(s.rateAt); d >= rateWindow {
+		s.Rate, s.rateFrom, s.rateAt = int64(float64(done-s.rateFrom)/d.Seconds()), done, now
+	}
+	s.Current, s.Total = done, total
 }
 
 func (j *Job) View(since int) JobView {
@@ -106,7 +155,13 @@ func (j *Job) View(since int) JobView {
 	if since < 0 || since > len(j.log) {
 		since = 0
 	}
-	return JobView{Steps: append([]stepState(nil), j.steps...), Log: append([]string{}, j.log[since:]...), Next: len(j.log),
+	steps := append([]stepState(nil), j.steps...)
+	for i := range steps {
+		if !steps[i].since.IsZero() {
+			steps[i].Elapsed = int(time.Since(steps[i].since).Seconds())
+		}
+	}
+	return JobView{Steps: steps, Log: append([]string{}, j.log[since:]...), Next: len(j.log),
 		Done: j.done, OK: j.ok, Error: j.errMsg, Warnings: append([]string(nil), j.warnings...), PanelPort: j.panel, Hints: j.hints}
 }
 
@@ -189,6 +244,7 @@ func (ins *Installer) RunInstall(cfg Config, j *Job) {
 			func() error { return ins.stepBinaries(cfg, j) },
 			func() error { return ins.stepConfig(run, j) },
 			func() error {
+				j.Detail("检查路由表")
 				if err := ins.CheckRouteTable(cfg); err != nil { // nothing has been changed yet: no teardown for a refusal
 					return err
 				}
@@ -394,6 +450,7 @@ func (ins *Installer) InstallBinaries(log platform.Logger, retainInstaller bool,
 				return err
 			}
 		}
+		platform.Detail(log, "安装 %s", name)
 		if err := platform.CopyFileAtomic(src, ins.Paths.Bin(name), 0o755); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
@@ -418,7 +475,7 @@ func (ins *Installer) downloadKernel(kernel string, mixedPort int, log platform.
 	}
 	log.Logf("下载 %s 内核（Atom %s）", kernel, ins.Version)
 	err = FetchKernel(ins.Version, kernel, release.PackagePlatform(m.Arch, m.Variant, m.Libc), filepath.Join(dir, kernel),
-		release.UpdateSources(mixedPort), log, func(string) {})
+		release.UpdateSources(mixedPort), log, func(source string) { platform.Detail(log, "下载 %s 内核 · %s", kernel, source) })
 	return dir, err
 }
 
@@ -446,15 +503,18 @@ func (ins *Installer) refreshConfig(target string, panelPort int) error {
 }
 
 func (ins *Installer) InstallData(panelPort int, log platform.Logger) error {
+	platform.Detail(log, "写入配置")
 	if err := ins.refreshConfig(ins.Paths.Data(), panelPort); err != nil {
 		return fmt.Errorf("配置: %w", err)
 	}
 	log.Logf("配置 → %s", ins.Paths.Data())
+	platform.Detail(log, "安装面板")
 	if err := platform.InstallWebUI(filepath.Join(ins.PkgDir, "atom-webui.tar.gz"), ins.Paths.Data()); err != nil {
 		return fmt.Errorf("面板: %w", err)
 	}
 	log.Logf("面板 → %s/ui/main", ins.Paths.Data())
 	// Without the copy only the panel's reset is unavailable; the installation itself is fine.
+	platform.Detail(log, "保存安装包副本")
 	if err := ins.KeepShipped(); err != nil {
 		log.Logf("! 没有保存安装包副本（面板的「重置所有设置」暂时不可用）：%v", err)
 	}
@@ -545,6 +605,7 @@ func (ins *Installer) WriteNetworkFiles(st *platform.InstallState, log platform.
 	if err := platform.WriteFileAtomic(p.Lib("policy-route.sh"), []byte(pr), 0o755); err != nil {
 		return err
 	}
+	platform.Detail(log, "检查 nft 规则")
 	for _, f := range []string{"atom.nft", "atom-gateway.nft", "atom-wan.nft"} {
 		if _, err := os.Stat(p.Etc(f)); err != nil {
 			continue
@@ -561,6 +622,7 @@ func (ins *Installer) WriteNetworkFiles(st *platform.InstallState, log platform.
 	if p.Container { // no service definitions: the entry process starts the services itself
 		return nil
 	}
+	platform.Detail(log, "写入服务")
 	dnsDef, sbDef, mhDef, rfDef := RenderDNSUnit, RenderSingBoxUnit, RenderMihomoUnit, RenderRef1ndUnit
 	if p.OpenRC {
 		dnsDef, sbDef, mhDef, rfDef = RenderDNSInit, RenderSingBoxInit, RenderMihomoInit, RenderRef1ndInit
@@ -754,6 +816,7 @@ func (ins *Installer) StepNetwork(cfg Config, j *Job) error {
 }
 
 func (ins *Installer) StepStart(cfg Config, j *Job) error {
+	j.Detail("启动 atomdns")
 	init := ins.Paths.Init()
 	if err := init.Enable(j, platform.DNSUnitName); err != nil {
 		return err
@@ -764,6 +827,7 @@ func (ins *Installer) StepStart(cfg Config, j *Job) error {
 		return err
 	}
 	api := NewAPIClient(cfg.PanelPort, ins.Paths.Data())
+	j.Detail("等待 atomdns 就绪")
 	if _, err := api.WaitStatus(60*time.Second, func(*APIStatus) bool { return true }); err != nil {
 		ins.journal(j, platform.DNSUnitName)
 		return fmt.Errorf("atomdns 的管理接口没有起来: %w", err)
@@ -781,6 +845,7 @@ func (ins *Installer) journal(j *Job, unit string) {
 func (ins *Installer) stepSettings(cfg Config, j *Job) error {
 	api := NewAPIClient(cfg.PanelPort, ins.Paths.Data())
 	// the first sing-box configuration is applied by atomdns at start; wait for it before changing more
+	j.Detail("等待代理内核启动")
 	if _, err := api.WaitStatus(90*time.Second, func(s *APIStatus) bool { return s.SingBox.Running && s.SingBox.InSync }); err != nil {
 		return fmt.Errorf("sing-box 没有起来: %w", err)
 	}
@@ -796,6 +861,7 @@ func (ins *Installer) stepSettings(cfg Config, j *Job) error {
 		foreign         bool
 		prefix          string
 	}{{"domestic", "国内上游", cfg.Domestic, false, "d"}, {"foreign", "国外上游", cfg.Foreign, true, "f"}} {
+		j.Detail("应用%s", g.what)
 		want, _ := ParseUpstreams(g.text, g.foreign, g.prefix)
 		same, err := api.SameUpstreams(g.tag, want)
 		switch {
@@ -810,6 +876,7 @@ func (ins *Installer) stepSettings(cfg Config, j *Job) error {
 			}
 		}
 	}
+	j.Detail("应用代理设置")
 	var cur struct {
 		FakeIPRange string `json:"fakeip_range"`
 		MixedPort   int    `json:"mixed_port"`
@@ -834,6 +901,7 @@ func (ins *Installer) stepSettings(cfg Config, j *Job) error {
 	}
 	var providers []string
 	if sub := strings.TrimSpace(cfg.SubscriptionURL); sub != "" && (cfg.Backend == "mihomo" || cfg.Backend == platform.Ref1ndKernel) {
+		j.Detail("添加订阅")
 		id, err := addSubscription(api, sub)
 		if err != nil {
 			warn("订阅", err)
@@ -844,6 +912,7 @@ func (ins *Installer) stepSettings(cfg Config, j *Job) error {
 	}
 	var ids []string
 	if strings.TrimSpace(cfg.Nodes) != "" {
+		j.Detail("导入节点")
 		var err error
 		if ids, err = importNodes(api, cfg.Nodes); err != nil {
 			warn("节点", err)
@@ -952,6 +1021,7 @@ func fillDefaultGroup(api *APIClient, ids, providers []string) error {
 
 func (ins *Installer) stepCheck(cfg Config, j *Job) error {
 	api := NewAPIClient(cfg.PanelPort, ins.Paths.Data())
+	j.Detail("检查服务")
 	st, err := api.WaitStatus(90*time.Second, func(s *APIStatus) bool { return s.SingBox.Running && s.SingBox.InSync })
 	if err != nil {
 		msg := "代理内核没有处于最新配置"
@@ -971,6 +1041,7 @@ func (ins *Installer) stepCheck(cfg Config, j *Job) error {
 	if err := api.Call("GET", "/settings", nil, &cur); err != nil {
 		return err
 	}
+	j.Detail("检查端口")
 	ls, err := platform.Listeners()
 	if err == nil {
 		for _, want := range []struct {
@@ -993,6 +1064,7 @@ func (ins *Installer) stepCheck(cfg Config, j *Job) error {
 	if ferr != nil {
 		return ferr
 	}
+	j.Detail("解析 www.google.com")
 	if ips, err := lookupVia("127.0.0.1:53", "www.google.com"); err != nil {
 		j.Warn("DNS 自检（国外域名）没有应答：%v", err)
 	} else if len(ips) > 0 && fake.Contains(ips[0]) {
@@ -1000,6 +1072,7 @@ func (ins *Installer) stepCheck(cfg Config, j *Job) error {
 	} else {
 		j.Warn("DNS 自检：www.google.com → %v，不在 FakeIP 网段 %s 内", ips, fake)
 	}
+	j.Detail("解析 www.baidu.com")
 	if ips, err := lookupVia("127.0.0.1:53", "www.baidu.com"); err != nil {
 		j.Warn("DNS 自检（国内域名）没有应答：%v", err)
 	} else if len(ips) > 0 && !fake.Contains(ips[0]) {
