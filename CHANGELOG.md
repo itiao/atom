@@ -8,6 +8,7 @@
 - **修复 mihomo 不能使用 Tailscale 节点**（[#16](https://github.com/jasonxtt/atom/issues/16)）：内置的 mihomo 之前没有编入 Tailscale，用 Clash YAML 添加时会报错；用法见节点文档。mihomo 程序连同这次升级增大约 17 MB。
 - **修复 VLESS 分享链接丢失加密参数**：带 `encryption` 的链接之前导入后参数被忽略、节点连不上，现在完整保留（仅 mihomo 可用）。已经导入的这类节点需要重新导入。
 - **分享链接新增** VLESS XHTTP、`ssr://`、`mierus://`（仅 mihomo 可用）。
+- 「设置 → 网络」的 LAN 网卡改为下拉选择，可选多张；修复概览「流量分布」里名称和连接数挨在一起。
 
 ## v0.7.3（2026-12-24，atomdns v0.8.0）
 
