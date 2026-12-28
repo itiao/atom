@@ -53,7 +53,7 @@ Tailscale 节点在 **sing-box**、**sing-box (reF1nd)** 和 **mihomo** 三个�
 }
 ```
 
-- **状态目录隔离与共享**：未手动指定 `state_directory`（YAML 为 `state-dir`）时，atom 会自动为每个新节点分配独立目录，删除节点后自动清理孤立状态目录。`sing-box` 和 `sing-box (reF1nd)` 共享状态目录（`/opt/atom/data/tailscale/<节点 ID>`，自定义相对路径也锚定在此目录下），因此在两者间切换时可保留同一台 Tailscale 设备身份、IP 与已批准的路由/出口节点；`mihomo` 则单独保存在 `/opt/atom/data/mihomo/` 下。自定义路径必须为安全的相对路径（不能以 `/` 开头或包含 `..`、`\`、`$`、`~`）。旧版本以仅 mihomo 格式保存的节点仍保留原状态目录。
+- **状态目录隔离与共享**：未手动指定 `state_directory`（YAML 为 `state-dir`）时，atom 会自动为每个新节点分配独立目录，删除节点后自动清理孤立状态目录。`sing-box` 和 `sing-box (reF1nd)` 共享状态目录（`/opt/atom/data/tailscale/<节点 ID>`，自定义相对路径也锚定在此目录下），因此在两者间切换时可保留同一台 Tailscale 设备身份、IP 与已批准的路由/出口节点；`mihomo` 则单独保存在 `/opt/atom/data/mihomo/` 下。自定义路径必须为安全的相对路径（不能以 `/` 开头或包含 `..`、`\`、`$`、`~`），不同节点不能使用同一个目录。旧版本以仅 mihomo 格式保存的节点仍保留原状态目录。
 - **出站访问 Tailscale 网络**：
   - **用域名**：建一条规则，把 `ts.net` 后缀代理到包含这个节点的组，域名由 Tailscale 自己的 MagicDNS 解析；
   - **用 IP**：建一条规则，把目标 IP 网段 `100.64.0.0/10` 代理到这个组，并在主路由上把这个网段指向 atom（见 [安装和接入](install.md)）；
