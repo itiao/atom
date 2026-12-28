@@ -7,8 +7,8 @@
 | 格式 | 说明 |
 |---|---|
 | 分享链接 | 每行一个：`vless://`、`vmess://`、`trojan://`、`ss://`、`hysteria2://`（`hy2://`）、`tuic://`、`anytls://`、`socks://`、`ssr://`、`mierus://` |
-| Clash / mihomo YAML | 整份配置、`proxies` 列表或单个节点都可以。还支持 naive、snell、ssh、hysteria、wireguard，以及下面「仅 mihomo 能用的节点」 |
-| sing-box JSON | 单个 outbound、数组或整份配置（只取代理类型的 outbound） |
+| Clash / mihomo YAML | 整份配置、`proxies` 列表或单个节点都可以。还支持 naive、snell、ssh、hysteria、wireguard、tailscale，以及下面「仅 mihomo 能用的节点」 |
+| sing-box JSON | 单个 outbound/endpoint、数组或整份配置（取代理类型的 outbound 及 `wireguard`/`tailscale` endpoint） |
 
 批量导入要么全部成功，要么全部不导入：只要有一项转换失败，就整批拒绝，错误信息会指出是第几项。
 
@@ -19,11 +19,15 @@
 这些节点能导入和保存，但只在 mihomo 内核下生效，在 sing-box 下显示为不可用：
 
 - 分享链接或 Clash YAML：SSR、Mieru、使用 XHTTP 传输或 VLESS 加密（`encryption`）的 VLESS；
-- 只能用 Clash YAML：Tailscale、OpenVPN、MASQUE、ZeroTier、EasyTier、TrustTunnel、Sudoku、ShadowQUIC、GOST Relay。
+- 只能用 Clash YAML：OpenVPN、MASQUE、ZeroTier、EasyTier、TrustTunnel、Sudoku、ShadowQUIC、GOST Relay。
 
 YAML 的写法以 [mihomo 的示例配置](https://github.com/MetaCubeX/mihomo/blob/Meta/docs/config.yaml) 为准。XHTTP 链接的 `extra` 里有 `downloadSettings`（上下行分离）时不能导入，要改用 YAML。
 
 ### Tailscale 节点
+
+Tailscale 节点在 **sing-box**、**sing-box (reF1nd)** 和 **mihomo** 三个内核下均可使用，支持通过 Clash YAML 或 sing-box JSON 导入。
+
+**Clash YAML（出站访问，三内核通用）：**
 
 ```yaml
 - name: 我的 Tailscale
@@ -33,12 +37,33 @@ YAML 的写法以 [mihomo 的示例配置](https://github.com/MetaCubeX/mihomo/b
   udp: true
 ```
 
-`auth-key` 在 Tailscale 管理后台生成。登录状态保存在 mihomo 数据目录的 `tailscale` 目录里；添加多个 Tailscale 节点时，给每个节点写不同的 `state-dir`。要让普通网站也从 Tailscale 出去，再写上 `exit-node`（出口设备的 Tailscale IP）；不写时，Tailscale 网络以外的地址会连接失败。
+> 使用 Clash YAML 导入时请保留 `udp: true`，以便自动转换为三内核通用的节点格式；若未设置 `udp: true`，节点会以仅 mihomo 格式保存。
 
-访问 Tailscale 里的设备：
+**sing-box JSON（支持子网路由与出口节点，与 AtomDNS 分流联动）：**
 
-- **用域名**：建一条规则，把 `ts.net` 后缀代理到包含这个节点的组，域名由 Tailscale 自己的 DNS 解析；
-- **用 IP**：建一条规则，把目标 IP 网段 `100.64.0.0/10` 代理到这个组，并在主路由上把这个网段指向 atom（见 [安装和接入](install.md)）。
+```json
+{
+  "type": "tailscale",
+  "tag": "我的 Tailscale",
+  "hostname": "atom",
+  "auth_key": "tskey-auth-…",
+  "accept_routes": true,
+  "advertise_routes": ["192.168.1.0/24"],
+  "advertise_exit_node": true
+}
+```
+
+- **状态目录隔离与共享**：未手动指定 `state_directory`（YAML 为 `state-dir`）时，atom 会自动为每个新节点分配独立目录，删除节点后自动清理孤立状态目录。`sing-box` 和 `sing-box (reF1nd)` 共享状态目录（`/opt/atom/data/tailscale/<节点 ID>`，自定义相对路径也锚定在此目录下），因此在两者间切换时可保留同一台 Tailscale 设备身份、IP 与已批准的路由/出口节点；`mihomo` 则单独保存在 `/opt/atom/data/mihomo/` 下。自定义路径必须为安全的相对路径（不能以 `/` 开头或包含 `..`、`\`、`$`、`~`）。旧版本以仅 mihomo 格式保存的节点仍保留原状态目录。
+- **出站访问 Tailscale 网络**：
+  - **用域名**：建一条规则，把 `ts.net` 后缀代理到包含这个节点的组，域名由 Tailscale 自己的 MagicDNS 解析；
+  - **用 IP**：建一条规则，把目标 IP 网段 `100.64.0.0/10` 代理到这个组，并在主路由上把这个网段指向 atom（见 [安装和接入](install.md)）；
+  - 要让普通网站也从 Tailscale 出去，再写上 `exit_node`（YAML 为 `exit-node`，填出口设备的 Tailscale IP）；不写时，Tailscale 网络以外的地址会连接失败。
+- **子网路由与出口节点（仅 sing-box / sing-box (reF1nd)）**：
+  - `advertise_routes` 宣告的内网网段直接走直连，不受普通端口规则劫持；不能包含默认路由（`0.0.0.0/0`、`::/0`）或非零主机位，暴露外网出口请使用 `advertise_exit_node: true`；
+  - `advertise_exit_node: true` 时，来自 Tailscale 对端的 53 端口 DNS 请求会自动交由 AtomDNS 解析分流（代理域名返回 FakeIP 走规则分流，国内与直连域名直连），不能与 `exit_node` 同时启用。远端 Tailscale 设备只需选择此 Exit Node 即可生效，无需手动修改 DNS（注意避免在客户端或浏览器中启用会绕过 Exit Node 的外部 DoH）；
+  - 出于安全隔离，所有 Tailscale 节点默认拒绝访问宿主机回环及未指定地址（`127.0.0.0/8`、`::1/128`、`0.0.0.0/8`、`::/128`）；未配置 `advertise_routes` 和 `advertise_exit_node` 的纯出站节点会拒绝所有入站流量。
+- **禁用的宿主机相关字段**：`ssh_server`、`taildrop_directory`、`system_interface`、`system_interface_name`、`system_interface_mtu`、`system_interface_gso`、`inner_domain_resolver` 由 atom 管理或出于安全限制禁用，导入时会被拒绝。
+- **切换内核行为**：从 `sing-box` / `sing-box (reF1nd)` 切换到 `mihomo` 时，Tailscale 节点仍保持生效（可继续出站访问），但 `advertise_routes` 和 `advertise_exit_node` 会暂时停用并在切换前提示确认；原配置完整保留，切回 sing-box 系列内核后自动恢复。
 
 ### 前置代理（链式代理）
 
@@ -102,7 +127,7 @@ YAML 的写法以 [mihomo 的示例配置](https://github.com/MetaCubeX/mihomo/b
 | 订阅 | 不支持 | 支持 |
 | fallback、load-balance 组 | 不支持 | 支持 |
 | 独立的 shadowtls 节点 | 支持 | 不支持 |
-| Tailscale、SSR、Mieru、VLESS XHTTP 等[节点](#仅-mihomo-能用的节点) | 不支持 | 支持 |
+| SSR、Mieru、VLESS XHTTP 等[节点](#仅-mihomo-能用的节点) | 不支持 | 支持 |
 
 切换前，面板会列出受影响的内容，确认后才执行：
 
