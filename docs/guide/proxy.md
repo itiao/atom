@@ -180,14 +180,18 @@ Tailscale 节点在 **sing-box**、**sing-box (reF1nd)** 和 **mihomo** 三个�
 |---|---|---|
 | Shadowsocks | TCP 和 UDP | 有 |
 | Hysteria2 | UDP | 有，自签证书 |
-| AnyTLS、VLESS（Vision）、Trojan | TCP | 有，自签证书 |
+| VLESS（Vision） | TCP | 有，Reality 或自签证书 |
+| AnyTLS、Trojan | TCP | 有，自签证书 |
 | HTTP | TCP，不能转发 UDP | 没有 |
 | SOCKS5 | TCP 和 UDP | 没有 |
 
 - **端口**可以改，不能和 atom 已占用的端口或其他入站重复；
 - **密码**留空自动生成，VLESS 用 UUID 代替密码。`2022-` 开头的 Shadowsocks 加密方式要求密码是固定长度的 Base64，改加密方式时会重新生成；
 - **用户名**只有 HTTP 和 SOCKS5 有，留空为 `atom`；这两种必须有用户名和密码，不能免密；
-- **伪装域名**是带证书的四种才有的，留空为 `bing.com`，也可以填别的域名。证书按这个域名自动生成，改域名时会重新生成；它是自签证书，客户端要允许不安全的证书（分享链接里已经带上域名和这个选项）；
+- **安全**只有 VLESS 有，默认 Reality：别人来探测这个端口，看到的是伪装域名那个真网站，客户端也不用允许不安全的证书。密钥自动生成，编辑入站时不变；
+- **伪装域名**是 Hysteria2、AnyTLS、VLESS 和 Trojan 才有的，VLESS 留空为 `www.huawei.com`，其他三种留空为 `bing.com`，也可以填别的：
+  - 用自签证书时可以随便填。证书按这个域名自动生成，改域名时会重新生成；客户端要允许不安全的证书（分享链接里已经带上域名和这个选项）；
+  - 用 Reality 时要填真实存在、支持 TLS 1.3（X25519）的网站，比如 `www.apple.com`；`bing.com` 和 `www.bing.com` 不行。每次连接 atom 都会直连这个网站，atom 连不上它时，这个入站也连不上；
 - **对外地址**填家里的域名或公网 IP，只用来生成分享链接；不填就用打开面板的地址。
 
 点「二维码」用手机客户端扫码，或者点「复制链接」，在客户端里导入。
