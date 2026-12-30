@@ -192,6 +192,7 @@ Tailscale 节点在 **sing-box**、**sing-box (reF1nd)** 和 **mihomo** 三个�
 - **伪装域名**是 Hysteria2、AnyTLS、VLESS 和 Trojan 才有的，VLESS 留空为 `www.huawei.com`，其他三种留空为 `bing.com`，也可以填别的：
   - 用自签证书时可以随便填。证书按这个域名自动生成，改域名时会重新生成；客户端要允许不安全的证书（分享链接里已经带上域名和这个选项）；
   - 用 Reality 时要填真实存在、支持 TLS 1.3（X25519）的网站，比如 `www.apple.com`；`bing.com` 和 `www.bing.com` 不行。每次连接 atom 都会直连这个网站，atom 连不上它时，这个入站也连不上；
+- **Brutal** 只有 Shadowsocks、VLESS 和 Trojan 有，见[多路复用和 Brutal](#多路复用和-brutal)，留空不启用；
 - **对外地址**填家里的域名或公网 IP，只用来生成分享链接；不填就用打开面板的地址。
 
 点「二维码」用手机客户端扫码，或者点「复制链接」，在客户端里导入。
@@ -208,6 +209,35 @@ atom 前面有路由器时，要在路由器上把端口转发到 atom；防火�
 - atom 本机的回环地址（`127.0.0.1` 等）始终不能访问。
 
 要限制某个入站，用规则里的 [入站条件](rules.md#入站条件)。
+
+### 多路复用和 Brutal
+
+Shadowsocks、VLESS 和 Trojan 入站都接受多路复用（`smux`、`yamux`、`h2mux`），不用设置，客户端打开就能用，不打开也照常能连。Hysteria2 和 AnyTLS 自带多路复用，不需要这个。
+
+Brutal 按固定速率发送，丢包时不降速，适合丢包多的线路。启用步骤：
+
+1. 在 atom 所在的机器上装 [tcp-brutal](https://github.com/HyNetworks/tcp-brutal) 内核模块（Linux 5.10 以上）；装在容器里时，模块要装在宿主机上。没有加载模块时，面板不让启用；
+2. 在入站里填「Brutal 本机上传」和「本机下载」，按 atom 所在网络的实际带宽填，不要填大；
+3. 在客户端打开多路复用和 Brutal。分享链接带不了这些参数，要手动加，以 mihomo 为例：
+
+```yaml
+smux:
+  enabled: true
+  protocol: h2mux
+  max-connections: 1
+  min-streams: 4
+  brutal-opts:
+    enabled: true
+    up: 50 Mbps
+    down: 50 Mbps
+```
+
+- `brutal-opts` 要写在 `smux` 里面，写在外面不起作用；
+- 速率是每条连接的，`max-connections` 用 1，否则总速率会翻倍；
+- 每个方向取两边填的较小值。客户端不是 Linux（比如手机）时，只有 atom 发给客户端的方向按 Brutal 发送；
+- 入站没有启用 Brutal 或者模块没有加载时，打开了 Brutal 的客户端会连不上。升级系统内核后要确认模块还在。
+
+Hysteria2 自带 Brutal，不需要内核模块，在客户端填上传和下载带宽就行。
 
 ## 不经过透明代理使用
 
