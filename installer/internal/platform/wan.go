@@ -125,7 +125,7 @@ func ReadProxyNftConfig(p Paths, backend string) (ProxyNftConfig, error) {
 		}
 		for _, l := range source.Listeners {
 			// Only the open proxies stay off the WAN: the inbounds added on the panel
-			// (shadowsocks, hysteria2) are for clients outside.
+			// all ask for a password and are for clients outside.
 			if l.Type != "mixed" {
 				continue
 			}
