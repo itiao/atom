@@ -1,5 +1,11 @@
 # Changelog
 
+## 未发布
+
+- **新增入站，在外面也能连回家**：「入站」页可以添加 Shadowsocks 和 Hysteria2 入站，三个内核通用。连进来的设备能访问内网，上网按 atom 的规则分流。端口、密码和 Hysteria2 证书自动生成，可以复制分享链接。
+- **规则新增「入站」条件**：可以限制某个入站能访问什么（比如不许访问内网），或者让某个入站全部走指定出口。
+- 有入站时，降级到旧版本前需先删除引用入站的规则和全部入站。
+
 ## v0.8.0（2026-12-30，atomdns v0.8.0）
 
 - **sing-box 和 sing-box (reF1nd) 支持 Tailscale 节点**：之前只有 mihomo 能用，现在三个内核通用，可用 Clash YAML 或 sing-box JSON 导入。sing-box 系列内核还支持子网路由（`advertise_routes`）和出口节点（`advertise_exit_node`），远端设备的流量按 atom 的规则分流；切换到 mihomo 时这两项暂停。两个 sing-box 系列内核之间切换不需要重新登录。用法见节点文档。

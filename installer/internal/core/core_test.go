@@ -585,7 +585,7 @@ func TestMihomoHookUsesItsCandidateBeforeBackendIsSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(p.Data(), "mihomo", "config.yaml")
-	value := []byte(`{"mixed-port":8123,"redir-port":7892,"tproxy-port":7893,"listeners":[{"name":"atom-mixed-10808","type":"mixed","listen":"0.0.0.0","port":10808,"udp":true,"proxy":"g-default"},{"name":"atom-mixed-10809","type":"mixed","listen":"0.0.0.0","port":"10809","udp":true,"proxy":"DIRECT"}],"dns":{"fake-ip-range":"198.18.0.0/16"}}`)
+	value := []byte(`{"mixed-port":8123,"redir-port":7892,"tproxy-port":7893,"listeners":[{"name":"atom-mixed-10808","type":"mixed","listen":"0.0.0.0","port":10808,"udp":true,"proxy":"g-default"},{"name":"atom-mixed-10809","type":"mixed","listen":"0.0.0.0","port":"10809","udp":true,"proxy":"DIRECT"},{"name":"i-00000001","type":"shadowsocks","listen":"::","port":10810},{"name":"i-00000002","type":"hysteria2","listen":"::","port":10811}],"dns":{"fake-ip-range":"198.18.0.0/16"}}`)
 	if err := platform.WriteFileAtomic(path, value, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -609,6 +609,11 @@ func TestMihomoHookUsesItsCandidateBeforeBackendIsSaved(t *testing.T) {
 	} {
 		if !strings.Contains(string(batch), want) {
 			t.Errorf("missing %q in %s", want, batch)
+		}
+	}
+	for _, port := range []string{"10810", "10811"} {
+		if strings.Contains(string(batch), port) {
+			t.Errorf("the inbound on %s is kept off the WAN: %s", port, batch)
 		}
 	}
 }

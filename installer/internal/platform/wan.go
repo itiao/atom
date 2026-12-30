@@ -124,6 +124,11 @@ func ReadProxyNftConfig(p Paths, backend string) (ProxyNftConfig, error) {
 			config.Inbounds = append(config.Inbounds, ProxyInbound{Type: "mixed", Port: port})
 		}
 		for _, l := range source.Listeners {
+			// Only the open proxies stay off the WAN: the inbounds added on the panel
+			// (shadowsocks, hysteria2) are for clients outside.
+			if l.Type != "mixed" {
+				continue
+			}
 			for _, port := range parseMihomoPorts(l.Port) {
 				config.Inbounds = append(config.Inbounds, ProxyInbound{Type: "mixed", Port: port})
 			}
