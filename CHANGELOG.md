@@ -1,5 +1,12 @@
 # Changelog
 
+## 未发布
+
+- **入站新增 Mixed 类型**：一个端口同时支持 HTTP 和 SOCKS5。
+- **HTTP、SOCKS5 和 Mixed 入站可以不设账号密码**：用户名和密码都留空就不需要认证。双网卡网关接法下，没有设密码的端口只能从局域网连。
+- **「按入站创建」规则和入站联动**：可以选任意类型的入站，也可以当场新建；「入站」页显示每个入站用到的规则。原来写在规则里的「Mixed 入站」继续有效，但面板上不再新建。
+- 有 Mixed 入站或没有设密码的入站时，降级到 v0.8.1 前要先处理，见[维护文档](docs/guide/maintenance.md#降级到-v081)。
+
 ## v0.8.1（2026-12-31，atomdns v0.8.0）
 
 - **新增入站，在外面也能连回家**：「入站」页可以添加 Shadowsocks、Hysteria2、AnyTLS、VLESS、Trojan、HTTP 和 SOCKS5 入站，三个内核通用。连进来的设备能访问内网，上网按 atom 的规则分流。端口、密码和证书自动生成，VLESS 默认用 Reality；伪装域名有默认值，可以自己填；可以扫二维码或复制分享链接。Shadowsocks、VLESS 和 Trojan 支持多路复用，装了 tcp-brutal 内核模块的机器还可以启用 Brutal。
