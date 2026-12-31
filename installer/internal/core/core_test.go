@@ -499,7 +499,7 @@ func TestNftTracksFakeIPRangeAndMixedPortChanges(t *testing.T) {
 			pool = "198.18.0.0/18"
 		}
 		path := filepath.Join(p.Data(), "sing-box", "config.json")
-		config := fmt.Sprintf(`{"dns":{"servers":[{"type":"fakeip","inet4_range":"%s"}]},"inbounds":[{"type":"mixed","listen_port":%d},{"type":"redirect","listen_port":7892},{"type":"tproxy","listen_port":7893},{"type":"mixed","tag":"mixed-in-10808","listen_port":10808,"users":[{"username":"u","password":"p"}]},{"type":"http","tag":"i-00000001","listen_port":10809,"users":[]},{"type":"mixed","tag":"i-00000002","listen_port":10810,"users":[{"username":"u","password":"p"}]},{"type":"trojan","tag":"i-00000003","listen_port":10811,"users":[{"password":"p"}]}]}`, pool, port)
+		config := fmt.Sprintf(`{"dns":{"servers":[{"type":"fakeip","inet4_range":"%s"}]},"inbounds":[{"type":"mixed","listen_port":%d},{"type":"redirect","listen_port":7892},{"type":"tproxy","listen_port":7893},{"type":"mixed","tag":"mixed-in-10808","listen_port":10808,"users":[{"username":"u","password":"p"}]},{"type":"http","tag":"i-00000001","listen_port":10809,"users":[]},{"type":"mixed","tag":"i-00000002","listen_port":10810,"users":[{"username":"u","password":"p"}]},{"type":"trojan","tag":"i-00000003","listen_port":10811,"users":[{"password":"p"}]},{"type":"socks","tag":"i-00000004","listen_port":10812,"users":[ ]}]}`, pool, port)
 		if err := platform.WriteFileAtomic(path, []byte(config), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -515,7 +515,7 @@ func TestNftTracksFakeIPRangeAndMixedPortChanges(t *testing.T) {
 				t.Errorf("missing %q in %s", want, batch)
 			}
 		}
-		for port, blocked := range map[int]bool{10808: true, 10809: true, 10810: false, 10811: false} {
+		for port, blocked := range map[int]bool{10808: true, 10809: true, 10810: false, 10811: false, 10812: true} {
 			if wanBlocks(string(batch), port) != blocked {
 				t.Errorf("port %d: want kept off the WAN %v: %s", port, blocked, batch)
 			}

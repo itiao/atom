@@ -98,8 +98,8 @@ func (in ProxyInbound) panel() bool { return strings.HasPrefix(in.Tag, "i-") }
 func (in ProxyInbound) open() bool {
 	switch in.Type {
 	case "http", "socks", "mixed":
-		users := strings.TrimSpace(string(in.Users))
-		return users == "" || users == "null" || users == "[]"
+		var users []json.RawMessage
+		return json.Unmarshal(in.Users, &users) != nil || len(users) == 0
 	}
 	return false
 }
