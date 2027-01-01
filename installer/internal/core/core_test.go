@@ -499,7 +499,7 @@ func TestNftTracksFakeIPRangeAndMixedPortChanges(t *testing.T) {
 			pool = "198.18.0.0/18"
 		}
 		path := filepath.Join(p.Data(), "sing-box", "config.json")
-		config := fmt.Sprintf(`{"dns":{"servers":[{"type":"fakeip","inet4_range":"%s"}]},"inbounds":[{"type":"mixed","listen_port":%d},{"type":"redirect","listen_port":7892},{"type":"tproxy","listen_port":7893}]}`, pool, port)
+		config := fmt.Sprintf(`{"dns":{"servers":[{"type":"fakeip","inet4_range":"%s"}]},"inbounds":[{"type":"mixed","listen_port":%d},{"type":"redirect","listen_port":7892},{"type":"tproxy","listen_port":7893},{"type":"mixed","tag":"mixed-in-10808","listen_port":10808,"users":[{"username":"u","password":"p"}]},{"type":"http","tag":"i-00000001","listen_port":10809,"users":[]},{"type":"mixed","tag":"i-00000002","listen_port":10810,"users":[{"username":"u","password":"p"}]},{"type":"trojan","tag":"i-00000003","listen_port":10811,"users":[{"password":"p"}]},{"type":"socks","tag":"i-00000004","listen_port":10812,"users":[ ]}]}`, pool, port)
 		if err := platform.WriteFileAtomic(path, []byte(config), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -513,6 +513,11 @@ func TestNftTracksFakeIPRangeAndMixedPortChanges(t *testing.T) {
 		for _, want := range []string{fmt.Sprintf("tcp_proxy_ports { %d }", port), fmt.Sprintf("udp_proxy_ports { %d }", port), "tcp_proxy_ports { 7892 }", "udp_proxy_ports { 7893 }"} {
 			if !strings.Contains(string(batch), want) {
 				t.Errorf("missing %q in %s", want, batch)
+			}
+		}
+		for port, blocked := range map[int]bool{10808: true, 10809: true, 10810: false, 10811: false, 10812: true} {
+			if wanBlocks(string(batch), port) != blocked {
+				t.Errorf("port %d: want kept off the WAN %v: %s", port, blocked, batch)
 			}
 		}
 		if !strings.Contains(string(batch), "flush set inet atom output_fakeip4\nflush set inet atom quic_fakeip4\nadd element inet atom output_fakeip4 { "+pool+" }\n") {
@@ -585,7 +590,7 @@ func TestMihomoHookUsesItsCandidateBeforeBackendIsSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(p.Data(), "mihomo", "config.yaml")
-	value := []byte(`{"mixed-port":8123,"redir-port":7892,"tproxy-port":7893,"listeners":[{"name":"atom-mixed-10808","type":"mixed","listen":"0.0.0.0","port":10808,"udp":true,"proxy":"g-default"},{"name":"atom-mixed-10809","type":"mixed","listen":"0.0.0.0","port":"10809","udp":true,"proxy":"DIRECT"}],"dns":{"fake-ip-range":"198.18.0.0/16"}}`)
+	value := []byte(`{"mixed-port":8123,"redir-port":7892,"tproxy-port":7893,"listeners":[{"name":"atom-mixed-10808","type":"mixed","listen":"0.0.0.0","port":10808,"udp":true,"proxy":"g-default"},{"name":"atom-mixed-10809","type":"mixed","listen":"0.0.0.0","port":"10809","udp":true,"proxy":"DIRECT"},{"name":"i-00000001","type":"shadowsocks","listen":"::","port":10810},{"name":"i-00000002","type":"hysteria2","listen":"::","port":10811,"users":{"atom":"p"}},{"name":"i-00000003","type":"mixed","listen":"::","port":10812,"users":[]},{"name":"i-00000004","type":"socks","listen":"::","port":10813,"users":[{"username":"u","password":"p"}]}],"dns":{"fake-ip-range":"198.18.0.0/16"}}`)
 	if err := platform.WriteFileAtomic(path, value, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -611,6 +616,23 @@ func TestMihomoHookUsesItsCandidateBeforeBackendIsSaved(t *testing.T) {
 			t.Errorf("missing %q in %s", want, batch)
 		}
 	}
+	for port, blocked := range map[int]bool{10808: true, 10810: false, 10811: false, 10812: true, 10813: false} {
+		if wanBlocks(string(batch), port) != blocked {
+			t.Errorf("port %d: want kept off the WAN %v: %s", port, blocked, batch)
+		}
+	}
+}
+
+// wanBlocks tells whether a batch leaves port on both lists of the WAN table.
+func wanBlocks(batch string, port int) bool {
+	on := 0
+	for _, set := range []string{"tcp_proxy_ports", "udp_proxy_ports"} {
+		element := fmt.Sprintf("element inet atom_wan %s { %d }\n", set, port)
+		if strings.LastIndex(batch, "add "+element) > strings.LastIndex(batch, "delete "+element) {
+			on++
+		}
+	}
+	return on == 2
 }
 
 func TestUpgradeChecksCandidateBeforeChanges(t *testing.T) {

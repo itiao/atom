@@ -172,6 +172,74 @@ Tailscale 节点在 **sing-box**、**sing-box (reF1nd)** 和 **mihomo** 三个�
 - 真实 IP 的 QUIC 不受此项影响，可以用 [IP 规则](rules.md#ip端口和网络条件) 屏蔽 UDP 443；
 - 降级到没有这个开关的旧版本之前，先关掉它并保存，否则旧版本读不了代理设置。
 
+## 入站
+
+在「入站」页添加入站，手机、电脑在外面就能连回家。三个内核都能用。
+
+| 类型 | 端口 | 加密 |
+|---|---|---|
+| Shadowsocks | TCP 和 UDP | 有 |
+| Hysteria2 | UDP | 有，自签证书 |
+| VLESS（Vision） | TCP | 有，Reality 或自签证书 |
+| AnyTLS、Trojan | TCP | 有，自签证书 |
+| HTTP | TCP，不能转发 UDP | 没有 |
+| SOCKS5 | TCP 和 UDP | 没有 |
+| Mixed（HTTP 和 SOCKS5 共用一个端口） | TCP 和 UDP | 没有 |
+
+- **端口**可以改，不能和 atom 已占用的端口或其他入站重复；
+- **密码**留空自动生成（HTTP、SOCKS5 和 Mixed 除外），VLESS 用 UUID 代替密码。`2022-` 开头的 Shadowsocks 加密方式要求密码是固定长度的 Base64，改加密方式时会重新生成；
+- **用户名**只有 HTTP、SOCKS5 和 Mixed 有。这三种的用户名和密码要一起填；都留空就不需要认证，能连上这个端口的设备都能用；
+- **安全**只有 VLESS 有，默认 Reality：别人来探测这个端口，看到的是伪装域名那个真网站，客户端也不用允许不安全的证书。密钥自动生成，编辑入站时不变；
+- **伪装域名**是 Hysteria2、AnyTLS、VLESS 和 Trojan 才有的，VLESS 留空为 `www.huawei.com`，其他三种留空为 `bing.com`，也可以填别的：
+  - 用自签证书时可以随便填。证书按这个域名自动生成，改域名时会重新生成；客户端要允许不安全的证书（分享链接里已经带上域名和这个选项）；
+  - 用 Reality 时要填真实存在、支持 TLS 1.3（X25519）的网站，比如 `www.apple.com`；`bing.com` 和 `www.bing.com` 不行。每次连接 atom 都会直连这个网站，atom 连不上它时，这个入站也连不上；
+- **Brutal** 只有 Shadowsocks、VLESS 和 Trojan 有，见[多路复用和 Brutal](#多路复用和-brutal)，留空不启用；
+- **对外地址**填家里的域名或公网 IP，只用来生成分享链接；不填就用打开面板的地址。
+
+点「二维码」用手机客户端扫码，或者点「复制链接」，在客户端里导入。
+
+HTTP、SOCKS5 和 Mixed 不加密，密码和内容在路上都能被看到，适合在内网或已经加密的网络里用；从公网连回家请用其他类型。经过路由器端口转发时，SOCKS5 和 Mixed 只有 TCP 能用。
+
+atom 前面有路由器时，要在路由器上把端口转发到 atom；防火墙也要放行这个端口。双网卡网关接法下，入站端口不会在 WAN 口被拦截，启用后外网就能连；没有设密码的 HTTP、SOCKS5 和 Mixed 入站例外，只能从局域网连。用路由器端口转发时，不要转发没有设密码的端口，atom 拦不住。
+
+连进来的流量这样走：
+
+- 域名按规则分流，和局域网设备一样；
+- 内网地址直连，所以默认可以访问家里的设备；
+- 公网 IP 先匹配 IP 规则，没有命中的走兜底分组；
+- atom 本机的回环地址（`127.0.0.1` 等）始终不能访问。
+
+要限制某个入站，或者让它全部走某个出口，用规则里的 [入站条件](rules.md#入站条件)。「入站」页的「规则」一列显示用到这个入站的规则，还没有时可以点「创建规则」。
+
+### 多路复用和 Brutal
+
+Shadowsocks、VLESS 和 Trojan 入站都接受多路复用（`smux`、`yamux`、`h2mux`），不用设置，客户端打开就能用，不打开也照常能连。Hysteria2 和 AnyTLS 自带多路复用，不需要这个。
+
+Brutal 按固定速率发送，丢包时不降速，适合丢包多的线路。启用步骤：
+
+1. 在 atom 所在的机器上装 [tcp-brutal](https://github.com/HyNetworks/tcp-brutal) 内核模块（Linux 5.10 以上）；装在容器里时，模块要装在宿主机上。没有加载模块时，面板不让启用；
+2. 在入站里填「Brutal 本机上传」和「本机下载」，按 atom 所在网络的实际带宽填，不要填大；
+3. 在客户端打开多路复用和 Brutal。分享链接带不了这些参数，要手动加，以 mihomo 为例：
+
+```yaml
+smux:
+  enabled: true
+  protocol: h2mux
+  max-connections: 1
+  min-streams: 4
+  brutal-opts:
+    enabled: true
+    up: 50 Mbps
+    down: 50 Mbps
+```
+
+- `brutal-opts` 要写在 `smux` 里面，写在外面不起作用；
+- 速率是每条连接的，`max-connections` 用 1，否则总速率会翻倍；
+- 每个方向取两边填的较小值。客户端不是 Linux（比如手机）时，只有 atom 发给客户端的方向按 Brutal 发送；
+- 入站没有启用 Brutal 或者模块没有加载时，打开了 Brutal 的客户端会连不上。升级系统内核后要确认模块还在。
+
+Hysteria2 自带 Brutal，不需要内核模块，在客户端填上传和下载带宽就行。
+
 ## 不经过透明代理使用
 
 atom 的 mixed 端口（默认 `7890`，HTTP 和 SOCKS5 共用）也按同一套规则分流，可以在单台设备或某个程序里直接设为代理。

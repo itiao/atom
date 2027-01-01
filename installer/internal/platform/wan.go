@@ -85,8 +85,23 @@ type ProxyDNS struct {
 }
 
 type ProxyInbound struct {
-	Type string `json:"type"`
-	Port uint16 `json:"listen_port"`
+	Type  string          `json:"type"`
+	Tag   string          `json:"tag"`
+	Port  uint16          `json:"listen_port"`
+	Users json.RawMessage `json:"users"`
+}
+
+// panel: an inbound added on the panel (tag `i-…`), for clients outside.
+func (in ProxyInbound) panel() bool { return strings.HasPrefix(in.Tag, "i-") }
+
+// open: an HTTP, SOCKS or Mixed inbound anyone who reaches it can use.
+func (in ProxyInbound) open() bool {
+	switch in.Type {
+	case "http", "socks", "mixed":
+		var users []json.RawMessage
+		return json.Unmarshal(in.Users, &users) != nil || len(users) == 0
+	}
+	return false
 }
 
 type ProxyNftConfig struct {
@@ -111,8 +126,10 @@ func ReadProxyNftConfig(p Paths, backend string) (ProxyNftConfig, error) {
 			RedirPort  uint16 `json:"redir-port"`
 			TProxyPort uint16 `json:"tproxy-port"`
 			Listeners  []struct {
-				Type string          `json:"type"`
-				Port json.RawMessage `json:"port"`
+				Name  string          `json:"name"`
+				Type  string          `json:"type"`
+				Port  json.RawMessage `json:"port"`
+				Users json.RawMessage `json:"users"`
 			} `json:"listeners"`
 		}
 		if err := ReadJSON(filepath.Join(p.Data(), "mihomo", "config.yaml"), &source); err != nil {
@@ -125,7 +142,7 @@ func ReadProxyNftConfig(p Paths, backend string) (ProxyNftConfig, error) {
 		}
 		for _, l := range source.Listeners {
 			for _, port := range parseMihomoPorts(l.Port) {
-				config.Inbounds = append(config.Inbounds, ProxyInbound{Type: "mixed", Port: port})
+				config.Inbounds = append(config.Inbounds, ProxyInbound{Type: l.Type, Tag: l.Name, Port: port, Users: l.Users})
 			}
 		}
 		return config, nil
@@ -192,6 +209,16 @@ func (config ProxyNftConfig) appendFakeIP(batch *strings.Builder, blockQUIC bool
 func (config ProxyNftConfig) appendProxyPorts(batch *strings.Builder) {
 	for _, inbound := range config.Inbounds {
 		if inbound.Port == 0 {
+			continue
+		}
+		if inbound.panel() {
+			for _, set := range []string{"tcp_proxy_ports", "udp_proxy_ports"} {
+				fmt.Fprintf(batch, "add element inet atom_wan %s { %d }\n", set, inbound.Port)
+				if !inbound.open() {
+					// Off the list again: its port may be on it from before it got a password.
+					fmt.Fprintf(batch, "delete element inet atom_wan %s { %d }\n", set, inbound.Port)
+				}
+			}
 			continue
 		}
 		if inbound.Type == "mixed" || inbound.Type == "redirect" {
